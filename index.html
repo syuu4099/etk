@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>滑动换装原型</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #1a1a1a;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+    font-family: sans-serif;
+  }
+  #stage {
+    position: relative;
+    width: min(90vw, 480px);
+    aspect-ratio: 3 / 4;
+    touch-action: none;
+    user-select: none;
+  }
+  #stage canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 12px;
+  }
+  #hint {
+    position: absolute;
+    bottom: 12px; left: 50%;
+    transform: translateX(-50%);
+    color: #fff; background: rgba(0,0,0,.5);
+    padding: 6px 12px; border-radius: 20px;
+    font-size: 14px; pointer-events: none;
+    transition: opacity .3s;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <!-- 底层：里面的衣服 -->
+  <canvas id="base"></canvas>
+  <!-- 上层：外套，可被擦除 -->
+  <canvas id="top"></canvas>
+  <div id="hint">在图片上滑动</div>
+</div>
+
+<script>
+const stage = document.getElementById('stage');
+const baseCanvas = document.getElementById('base');
+const topCanvas = document.getElementById('top');
+const hint = document.getElementById('hint');
+
+const W = 600, H = 800; // 逻辑分辨率
+[baseCanvas, topCanvas].forEach(c => { c.width = W; c.height = H; });
+
+const baseCtx = baseCanvas.getContext('2d');
+const topCtx = topCanvas.getContext('2d');
+
+// ====== 这里替换成你的图片 ======
+// 底层：穿好里面衣服的角色图
+const baseImg = new Image();
+baseImg.src = 'base.png'; // 例如角色穿T恤
+// 上层：穿外套的角色图（和底层同一姿势、同一画布对齐）
+const topImg = new Image();
+topImg.src = 'top.png';   // 例如角色穿外套
+
+let baseReady = false, topReady = false;
+
+baseImg.onload = () => {
+  baseReady = true;
+  baseCtx.drawImage(baseImg, 0, 0, W, H);
+  tryStart();
+};
+topImg.onload = () => {
+  topReady = true;
+  topCtx.drawImage(topImg, 0, 0, W, H);
+  tryStart();
+};
+
+function tryStart() {
+  if (baseReady && topReady) {
+    topCtx.globalCompositeOperation = 'destination-out';
+    topCtx.lineWidth = 60;
+    topCtx.lineCap = 'round';
+    topCtx.lineJoin = 'round';
+  }
+}
+
+// ====== 坐标换算 ======
+function getPos(e) {
+  const rect = topCanvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: (clientX - rect.left) / rect.width * W,
+    y: (clientY - rect.top) / rect.height * H
+  };
+}
+
+let drawing = false;
+let last = null;
+
+function start(e) {
+  if (!(baseReady && topReady)) return;
+  e.preventDefault();
+  drawing = true;
+  last = getPos(e);
+  hint.style.opacity = '0';
+  erase(last, last);
+}
+
+function move(e) {
+  if (!drawing) return;
+  e.preventDefault();
+  const p = getPos(e);
+  erase(last, p);
+  last = p;
+}
+
+function end(e) {
+  drawing = false;
+  last = null;
+}
+
+function erase(from, to) {
+  topCtx.beginPath();
+  topCtx.moveTo(from.x, from.y);
+  topCtx.lineTo(to.x, to.y);
+  topCtx.stroke();
+  // 圆头端点，单点时也有效果
+  topCtx.beginPath();
+  topCtx.arc(to.x, to.y, topCtx.lineWidth / 2, 0, Math.PI * 2);
+  topCtx.fill();
+}
+
+// 鼠标
+topCanvas.addEventListener('mousedown', start);
+window.addEventListener('mousemove', move);
+window.addEventListener('mouseup', end);
+
+// 触摸
+topCanvas.addEventListener('touchstart', start, { passive: false });
+topCanvas.addEventListener('touchmove', move, { passive: false });
+window.addEventListener('touchend', end);
+window.addEventListener('touchcancel', end);
+</script>
+</body>
+</html>
