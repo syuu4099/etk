@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>滑动换装原型</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>滑动换装</title>
 <style>
   html, body {
     margin: 0; padding: 0; height: 100%;
@@ -14,10 +14,12 @@
   }
   #stage {
     position: relative;
-    width: min(90vw, 480px);
-    aspect-ratio: 3 / 4;
+    /* 按图片实际比例 2796 / 3983 显示，同时防止超出手机高度 */
+    width: min(92vw, 480px, calc(92vh * 2796 / 3983));
+    aspect-ratio: 2796 / 3983;
     touch-action: none;
     user-select: none;
+    -webkit-user-select: none;
   }
   #stage canvas {
     position: absolute;
@@ -34,14 +36,14 @@
     padding: 6px 12px; border-radius: 20px;
     font-size: 14px; pointer-events: none;
     transition: opacity .3s;
+    z-index: 10;
+    white-space: nowrap;
   }
 </style>
 </head>
 <body>
 <div id="stage">
-  <!-- 底层：里面的衣服 -->
   <canvas id="base"></canvas>
-  <!-- 上层：外套，可被擦除 -->
   <canvas id="top"></canvas>
   <div id="hint">在图片上滑动</div>
 </div>
@@ -52,47 +54,55 @@ const baseCanvas = document.getElementById('base');
 const topCanvas = document.getElementById('top');
 const hint = document.getElementById('hint');
 
-const W = 600, H = 800; // 逻辑分辨率
+// ====== 图片实际像素尺寸：宽 2796，高 3983 ======
+const W = 2796, H = 3983;
 [baseCanvas, topCanvas].forEach(c => { c.width = W; c.height = H; });
 
 const baseCtx = baseCanvas.getContext('2d');
 const topCtx = topCanvas.getContext('2d');
 
-// ====== 这里替换成你的图片 ======
-// 底层：穿好里面衣服的角色图
+// ====== 图片路径：请确保文件名大小写一致 ======
 const baseImg = new Image();
-baseImg.src = 'base.png'; // 例如角色穿T恤
-// 上层：穿外套的角色图（和底层同一姿势、同一画布对齐）
+baseImg.src = 'base.png'; // 底层图片
 const topImg = new Image();
-topImg.src = 'top.png';   // 例如角色穿外套
+topImg.src = 'top.png';   // 上层可擦除图片
 
 let baseReady = false, topReady = false;
 
 baseImg.onload = () => {
   baseReady = true;
   baseCtx.drawImage(baseImg, 0, 0, W, H);
-  tryStart();
+  checkReady();
 };
+
 topImg.onload = () => {
   topReady = true;
   topCtx.drawImage(topImg, 0, 0, W, H);
-  tryStart();
+
+  // 擦除模式
+  topCtx.globalCompositeOperation = 'destination-out';
+  // 因为图片分辨率变大了，画笔半径也要按比例放大，否则擦除范围会太细
+  topCtx.lineWidth = 400;
+  topCtx.lineCap = 'round';
+  topCtx.lineJoin = 'round';
+  checkReady();
 };
 
-function tryStart() {
+baseImg.onerror = () => console.error("底层图片 base.png 加载失败，请检查文件名和路径");
+topImg.onerror = () => console.error("上层图片 top.png 加载失败，请检查文件名和路径");
+
+function checkReady() {
   if (baseReady && topReady) {
-    topCtx.globalCompositeOperation = 'destination-out';
-    topCtx.lineWidth = 60;
-    topCtx.lineCap = 'round';
-    topCtx.lineJoin = 'round';
+    console.log("图片加载完毕，可以开始滑动");
   }
 }
 
-// ====== 坐标换算 ======
+// 坐标换算：从屏幕像素换算到画布像素
 function getPos(e) {
   const rect = topCanvas.getBoundingClientRect();
-  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  const clientX = e.touches ? e.touches[0].clientX : (e.changedTouches ? e.changedTouches[0].clientX : e.clientX);
+  const clientY = e.touches ? e.touches[0].clientY : (e.changedTouches ? e.changedTouches[0].clientY : e.clientY);
+
   return {
     x: (clientX - rect.left) / rect.width * W,
     y: (clientY - rect.top) / rect.height * H
@@ -119,7 +129,7 @@ function move(e) {
   last = p;
 }
 
-function end(e) {
+function end() {
   drawing = false;
   last = null;
 }
@@ -129,22 +139,28 @@ function erase(from, to) {
   topCtx.moveTo(from.x, from.y);
   topCtx.lineTo(to.x, to.y);
   topCtx.stroke();
-  // 圆头端点，单点时也有效果
+
+  // 补一个圆点，保证点击/起笔时也有擦除效果
   topCtx.beginPath();
   topCtx.arc(to.x, to.y, topCtx.lineWidth / 2, 0, Math.PI * 2);
   topCtx.fill();
 }
 
-// 鼠标
-topCanvas.addEventListener('mousedown', start);
-window.addEventListener('mousemove', move);
-window.addEventListener('mouseup', end);
-
-// 触摸
-topCanvas.addEventListener('touchstart', start, { passive: false });
-topCanvas.addEventListener('touchmove', move, { passive: false });
-window.addEventListener('touchend', end);
-window.addEventListener('touchcancel', end);
+// 同时兼容手机和电脑
+if (window.PointerEvent) {
+  topCanvas.addEventListener('pointerdown', start);
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+} else {
+  topCanvas.addEventListener('touchstart', start, { passive: false });
+  topCanvas.addEventListener('touchmove', move, { passive: false });
+  window.addEventListener('touchend', end);
+  window.addEventListener('touchcancel', end);
+  topCanvas.addEventListener('mousedown', start);
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', end);
+}
 </script>
 </body>
 </html>
